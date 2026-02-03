@@ -1,0 +1,140 @@
+{% extends 'app/base.html' %}
+
+{% block title %}{{ mood_emoji }} {{ mood|title }} Chat - Mood Match{% endblock %}
+
+{% block content %}
+<div class="min-h-screen mood-{{ mood }} flex flex-col">
+    <!-- Header -->
+    <header class="p-4 bg-white/50 backdrop-blur-sm border-b border-neutral-200/50 flex justify-between items-center">
+        <div class="flex items-center gap-4">
+            <a href="{% url 'index' %}" class="p-2 hover:bg-white/50 rounded-full transition-colors">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                </svg>
+            </a>
+            <div>
+                <h1 class="text-xl font-semibold flex items-center gap-2">
+                    <span class="text-2xl">{{ mood_emoji }}</span>
+                    {{ mood|title }} Mode
+                </h1>
+                <p class="text-sm text-neutral-600">Mood Match is here for you</p>
+            </div>
+        </div>
+        
+        <!-- Mood Switcher -->
+        <div class="flex gap-2">
+            <a href="{% url 'chat' %}?mood=happy" class="p-2 rounded-full {% if mood == 'happy' %}bg-yellow-400 shadow-lg{% else %}hover:bg-white/50{% endif %} transition-all" title="Happy">😄</a>
+            <a href="{% url 'chat' %}?mood=sad" class="p-2 rounded-full {% if mood == 'sad' %}bg-blue-400 shadow-lg{% else %}hover:bg-white/50{% endif %} transition-all" title="Sad">😔</a>
+            <a href="{% url 'chat' %}?mood=angry" class="p-2 rounded-full {% if mood == 'angry' %}bg-red-400 shadow-lg{% else %}hover:bg-white/50{% endif %} transition-all" title="Angry">😡</a>
+            <a href="{% url 'chat' %}?mood=chill" class="p-2 rounded-full {% if mood == 'chill' %}bg-emerald-400 shadow-lg{% else %}hover:bg-white/50{% endif %} transition-all" title="Chill">😌</a>
+        </div>
+    </header>
+
+    <!-- Chat Messages -->
+    <main id="chat-container" class="flex-1 overflow-y-auto p-4 space-y-4">
+        <!-- Welcome Message -->
+        <div class="flex justify-start">
+            <div class="max-w-[80%] p-4 rounded-2xl bg-white/70 backdrop-blur-sm shadow-sm chat-bubble">
+                <p class="text-neutral-800">
+                    {% if mood == 'happy' %}
+                        yooo welcome to happy mode!! 🌟 what's got you feeling so good today?
+                    {% elif mood == 'sad' %}
+                        hey, glad you're here 💙 it's okay to not be okay. wanna talk about it?
+                    {% elif mood == 'angry' %}
+                        i feel you... sometimes stuff just makes us so mad 😤 let it out, i'm listening
+                    {% else %}
+                        vibes are immaculate ☁️ what's on your mind?
+                    {% endif %}
+                </p>
+            </div>
+        </div>
+        
+        <!-- Previous messages -->
+        {% for message in messages %}
+        <div class="flex {% if message.is_ai_response %}justify-start{% else %}justify-end{% endif %}">
+            <div class="max-w-[80%] p-4 rounded-2xl {% if message.is_ai_response %}bg-white/70{% else %}bg-neutral-800 text-white{% endif %} backdrop-blur-sm shadow-sm chat-bubble">
+                <p>{{ message.content }}</p>
+            </div>
+        </div>
+        {% endfor %}
+    </main>
+
+    <!-- Input Area -->
+    <div class="p-4 bg-white/50 backdrop-blur-sm border-t border-neutral-200/50">
+        <form id="chat-form" class="flex gap-3">
+            <input 
+                type="text" 
+                id="message-input"
+                placeholder="say what's on your mind..."
+                class="flex-1 px-4 py-3 rounded-full bg-white border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-neutral-400 focus:border-transparent transition-shadow"
+                autocomplete="off"
+            >
+            <button 
+                type="submit"
+                class="px-6 py-3 bg-neutral-800 text-white rounded-full hover:bg-neutral-700 transition-colors font-medium"
+            >
+                Send
+            </button>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const chatContainer = document.getElementById('chat-container');
+    const chatForm = document.getElementById('chat-form');
+    const messageInput = document.getElementById('message-input');
+    const currentMood = '{{ mood }}';
+    
+    // Scroll to bottom on load
+    chatContainer.scrollTop = chatContainer.scrollHeight;
+    
+    function addMessage(content, isUser = false) {
+        const wrapper = document.createElement('div');
+        wrapper.className = `flex ${isUser ? 'justify-end' : 'justify-start'}`;
+        
+        const bubble = document.createElement('div');
+        bubble.className = `max-w-[80%] p-4 rounded-2xl ${isUser ? 'bg-neutral-800 text-white' : 'bg-white/70'} backdrop-blur-sm shadow-sm chat-bubble`;
+        bubble.innerHTML = `<p>${content}</p>`;
+        
+        wrapper.appendChild(bubble);
+        chatContainer.appendChild(wrapper);
+        chatContainer.scrollTop = chatContainer.scrollHeight;
+    }
+    
+    chatForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const message = messageInput.value.trim();
+        if (!message) return;
+        
+        // Add user message
+        addMessage(message, true);
+        messageInput.value = '';
+        
+        try {
+            const response = await fetch('{% url "send_message" %}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    message: message,
+                    mood: currentMood
+                })
+            });
+            
+            const data = await response.json();
+            if (data.response) {
+                // Add AI response with slight delay for natural feel
+                setTimeout(() => {
+                    addMessage(data.response, false);
+                }, 500);
+            }
+        } catch (error) {
+            console.error('Error:', error);
+            addMessage("oops, something went wrong... try again? 🥺", false);
+        }
+    });
+</script>
+{% endblock %}

@@ -1,0 +1,240 @@
+{% extends 'app/base.html' %}
+
+{% block title %}Chat with {{ other_user.username }} - Mood Match{% endblock %}
+
+{% block content %}
+<div class="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 flex flex-col">
+    <!-- Header -->
+    <header class="sticky top-0 z-10 p-4 bg-white/80 backdrop-blur-md border-b border-slate-200">
+        <div class="max-w-2xl mx-auto flex items-center gap-4">
+            <a href="{% url 'chat_list' %}" class="p-2 hover:bg-slate-100 rounded-full transition-colors">
+                <svg class="w-6 h-6 text-slate-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+                </svg>
+            </a>
+            <div class="flex items-center gap-3 flex-1">
+                <div class="relative">
+                    <span class="text-3xl">{{ other_profile.emoji|default:"😊" }}</span>
+                    {% if other_profile.is_online %}
+                    <span
+                        class="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 rounded-full border-2 border-white"></span>
+                    {% endif %}
+                </div>
+                <div>
+                    <h1 class="font-semibold text-slate-900">{{ other_user.username }}</h1>
+                    <p class="text-xs text-slate-500">
+                        {% if other_profile.is_online %}
+                        Online now
+                        {% else %}
+                        Last seen {{ other_profile.last_seen|timesince }} ago
+                        {% endif %}
+                    </p>
+                </div>
+            </div>
+
+            <!-- Mood Selector -->
+            <div class="flex gap-1 bg-slate-100 rounded-full p-1">
+                <button onclick="setMood('happy')"
+                    class="p-2 rounded-full transition-all {% if mood == 'happy' %}bg-yellow-400 shadow{% else %}hover:bg-slate-200{% endif %}"
+                    title="Happy">😄</button>
+                <button onclick="setMood('sad')"
+                    class="p-2 rounded-full transition-all {% if mood == 'sad' %}bg-blue-400 shadow{% else %}hover:bg-slate-200{% endif %}"
+                    title="Sad">😔</button>
+                <button onclick="setMood('angry')"
+                    class="p-2 rounded-full transition-all {% if mood == 'angry' %}bg-red-400 shadow{% else %}hover:bg-slate-200{% endif %}"
+                    title="Angry">😡</button>
+                <button onclick="setMood('chill')"
+                    class="p-2 rounded-full transition-all {% if mood == 'chill' %}bg-emerald-400 shadow{% else %}hover:bg-slate-200{% endif %}"
+                    title="Chill">😌</button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Chat Messages -->
+    <main id="chat-container" class="flex-1 overflow-y-auto p-4 max-w-2xl mx-auto w-full">
+        <div class="space-y-4" id="messages-container">
+            {% if not messages %}
+            <div class="text-center py-8">
+                <p class="text-4xl mb-3">👋</p>
+                <p class="text-slate-500">Start the conversation!</p>
+            </div>
+            {% endif %}
+
+            {% for message in messages %}
+            <div class="flex {% if message.sender == request.user %}justify-end{% else %}justify-start{% endif %}"
+                data-message-id="{{ message.id }}">
+                <div class="max-w-[75%] {% if message.sender == request.user %}order-2{% endif %}">
+                    <div
+                        class="flex items-end gap-2 {% if message.sender == request.user %}flex-row-reverse{% endif %}">
+                        <span class="text-lg mb-1">
+                            {% if message.sender == request.user %}
+                            {{ request.user.profile.emoji|default:"😊" }}
+                            {% else %}
+                            {{ other_profile.emoji|default:"😊" }}
+                            {% endif %}
+                        </span>
+                        <div
+                            class="{% if message.sender == request.user %}bg-violet-600 text-white{% else %}bg-white border border-slate-200{% endif %} px-4 py-3 rounded-2xl {% if message.sender == request.user %}rounded-br-sm{% else %}rounded-bl-sm{% endif %} shadow-sm">
+                            <p class="{% if message.sender != request.user %}text-slate-800{% endif %}">{{
+                                message.content }}</p>
+                        </div>
+                    </div>
+                    <p
+                        class="text-xs text-slate-400 mt-1 {% if message.sender == request.user %}text-right mr-8{% else %}ml-8{% endif %}">
+                        {{ message.created_at|time:"H:i" }}
+                        {% if message.mood %}
+                        <span class="ml-1">
+                            {% if message.mood == 'happy' %}😄{% elif message.mood == 'sad' %}😔{% elif message.mood ==
+                            'angry' %}😡{% else %}😌{% endif %}
+                        </span>
+                        {% endif %}
+                    </p>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </main>
+
+    <!-- Input Area -->
+    <div class="sticky bottom-0 p-4 bg-white/80 backdrop-blur-md border-t border-slate-200">
+        <form id="chat-form" class="max-w-2xl mx-auto flex gap-3">
+            <input type="text" id="message-input" placeholder="Type a message..."
+                class="flex-1 px-4 py-3 rounded-full bg-slate-100 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent transition-all"
+                autocomplete="off">
+            <button type="submit"
+                class="px-6 py-3 bg-violet-600 text-white rounded-full hover:bg-violet-700 transition-colors font-medium shadow-lg shadow-violet-600/25">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+                </svg>
+            </button>
+        </form>
+    </div>
+</div>
+
+<script>
+    const chatContainer = document.getElementById('chat-container');
+    const messagesContainer = document.getElementById('messages-container');
+    const chatForm = document.getElementById('chat-form');
+    const messageInput = document.getElementById('message-input');
+    const roomId = '{{ room.room_id }}';
+    let currentMood = '{{ mood }}';
+    let lastMessageId =  'messages.last.id' ;
+    let pollingInterval;
+
+    // Scroll to bottom on load
+    chatContainer.scrollTop = chatContainer.scrollHeight;
+
+    function setMood(mood) {
+        currentMood = mood;
+        window.history.replaceState({}, '', `?mood=${mood}`);
+        document.querySelectorAll('[onclick^="setMood"]').forEach(btn => {
+            btn.classList.remove('bg-yellow-400', 'bg-blue-400', 'bg-red-400', 'bg-emerald-400', 'shadow');
+            btn.classList.add('hover:bg-slate-200');
+        });
+        const moodColors = {
+            'happy': 'bg-yellow-400',
+            'sad': 'bg-blue-400',
+            'angry': 'bg-red-400',
+            'chill': 'bg-emerald-400'
+        };
+        event.target.classList.remove('hover:bg-slate-200');
+        event.target.classList.add(moodColors[mood], 'shadow');
+    }
+
+    function addMessage(message) {
+        const isOwn = message.is_own;
+        const wrapper = document.createElement('div');
+        wrapper.className = `flex ${isOwn ? 'justify-end' : 'justify-start'}`;
+        wrapper.dataset.messageId = message.id;
+
+        const moodEmojis = { 'happy': '😄', 'sad': '😔', 'angry': '😡', 'chill': '😌' };
+        const moodEmoji = message.mood ? moodEmojis[message.mood] || '' : '';
+
+        wrapper.innerHTML = `
+            <div class="max-w-[75%] ${isOwn ? 'order-2' : ''}">
+                <div class="flex items-end gap-2 ${isOwn ? 'flex-row-reverse' : ''}">
+                    <span class="text-lg mb-1">${message.sender_emoji}</span>
+                    <div class="${isOwn ? 'bg-violet-600 text-white' : 'bg-white border border-slate-200'} px-4 py-3 rounded-2xl ${isOwn ? 'rounded-br-sm' : 'rounded-bl-sm'} shadow-sm">
+                        <p class="${!isOwn ? 'text-slate-800' : ''}">${message.content}</p>
+                    </div>
+                </div>
+                <p class="text-xs text-slate-400 mt-1 ${isOwn ? 'text-right mr-8' : 'ml-8'}">
+                    ${message.created_at}
+                    ${moodEmoji ? `<span class="ml-1">${moodEmoji}</span>` : ''}
+                </p>
+            </div>
+        `;
+
+        // Remove "Start the conversation" message if exists
+        const emptyState = messagesContainer.querySelector('.text-center');
+        if (emptyState) emptyState.remove();
+
+        messagesContainer.appendChild(wrapper);
+        chatContainer.scrollTop = chatContainer.scrollHeight;
+    }
+
+    chatForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const message = messageInput.value.trim();
+        if (!message) return;
+
+        messageInput.value = '';
+
+        try {
+            const response = await fetch('{% url "send_message" %}', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    room_id: roomId,
+                    message: message,
+                    mood: currentMood
+                })
+            });
+
+            const data = await response.json();
+            if (data.success && data.message) {
+                addMessage(data.message);
+                lastMessageId = data.message.id;
+            }
+        } catch (error) {
+            console.error('Error sending message:', error);
+        }
+    });
+
+    // Poll for new messages every 2 seconds
+    async function pollMessages() {
+        try {
+            const response = await fetch(`/api/messages/${roomId}/?last_id=${lastMessageId}`);
+            const data = await response.json();
+
+            if (data.messages && data.messages.length > 0) {
+                data.messages.forEach(msg => {
+                    // Only add if not already in DOM
+                    if (!document.querySelector(`[data-message-id="${msg.id}"]`)) {
+                        addMessage(msg);
+                        lastMessageId = Math.max(lastMessageId, msg.id);
+                    }
+                });
+            }
+        } catch (error) {
+            console.error('Polling error:', error);
+        }
+    }
+
+    // Start polling
+    pollingInterval = setInterval(pollMessages, 2000);
+
+    // Stop polling when page is hidden
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+            clearInterval(pollingInterval);
+        } else {
+            pollingInterval = setInterval(pollMessages, 2000);
+        }
+    });
+
+    // Focus input on load
+    messageInput.focus();
+</script>
+{% endblock %}

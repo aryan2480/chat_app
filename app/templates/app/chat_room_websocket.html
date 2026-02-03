@@ -1,0 +1,297 @@
+{% extends "app/base.html" %}
+{% load static %}
+
+{% block title %}Chat with {{ other_user.username }} - Mood Match{% endblock %}
+
+{% block content %}
+<div class="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex flex-col">
+    <!-- Header -->
+    <div class="bg-white border-b border-gray-200 shadow-sm sticky top-0 z-10">
+        <div class="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <a href="{% url 'chat_list' %}" class="text-gray-600 hover:text-gray-900">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
+                    </svg>
+                </a>
+                <div>
+                    <h1 class="text-xl font-bold text-gray-900">{{ other_user.get_full_name|default:other_user.username }}</h1>
+                    <p class="text-sm text-gray-500" id="online-status">
+                        <span class="inline-block w-2 h-2 bg-gray-400 rounded-full mr-2"></span>
+                        <span id="status-text">Offline</span>
+                    </p>
+                </div>
+            </div>
+            <div class="flex gap-2">
+                <a href="{% url 'profile' other_user.username %}" class="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition">
+                    View Profile
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Messages Container -->
+    <div class="flex-1 overflow-y-auto px-4 py-6" id="messages-container">
+        {% for message in messages %}
+            <div class="mb-4 {% if message.sender.id == user.id %}flex justify-end{% else %}flex justify-start{% endif %}">
+                <div class="max-w-xs lg:max-w-md {% if message.sender.id == user.id %}bg-indigo-600 text-white{% else %}bg-white text-gray-900 border border-gray-200{% endif %} rounded-lg px-4 py-3 shadow-sm">
+                    <div class="flex items-center gap-2 mb-1">
+                        {% if message.sender.id != user.id %}
+                            <span class="font-semibold text-sm">{{ message.sender.username }}</span>
+                        {% endif %}
+                        <span class="text-xs {% if message.sender.id == user.id %}text-indigo-100{% else %}text-gray-500{% endif %}">
+                            {{ message.created_at|date:"H:i" }}
+                        </span>
+                    </div>
+                    <p class="text-sm">{{ message.message }}</p>
+                    <div class="mt-2 flex items-center gap-2">
+                        <span class="text-xs px-2 py-1 {% if message.sender.id == user.id %}bg-indigo-500{% else %}bg-gray-100{% endif %} rounded-full">
+                            {{ message.get_mood_display }}
+                        </span>
+                    </div>
+                </div>
+            </div>
+        {% empty %}
+            <div class="flex flex-col items-center justify-center h-full text-center py-12">
+                <svg class="w-12 h-12 text-gray-400 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                </svg>
+                <p class="text-gray-500">No messages yet. Start the conversation!</p>
+            </div>
+        {% endfor %}
+        <!-- Typing indicator -->
+        <div id="typing-indicator" class="mb-4 text-gray-500 text-sm hidden">
+            <span id="typing-user"></span> is typing<span class="animate-pulse">...</span>
+        </div>
+    </div>
+
+    <!-- Input Area -->
+    <div class="bg-white border-t border-gray-200 px-4 py-4 sticky bottom-0">
+        <form id="chat-form" class="max-w-4xl mx-auto">
+            <div class="flex gap-3 items-end">
+                <!-- Mood Selector -->
+                <div class="relative">
+                    <select id="mood-select" class="appearance-none bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="happy">😊 Happy</option>
+                        <option value="sad">😢 Sad</option>
+                        <option value="angry">😠 Angry</option>
+                        <option value="chill" selected>😎 Chill</option>
+                    </select>
+                </div>
+
+                <!-- Message Input -->
+                <input 
+                    type="text" 
+                    id="message-input" 
+                    placeholder="Type a message..." 
+                    class="flex-1 border border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    autocomplete="off"
+                />
+
+                <!-- Send Button -->
+                <button 
+                    type="submit" 
+                    class="bg-indigo-600 text-white px-6 py-2 rounded-lg hover:bg-indigo-700 transition font-medium"
+                    id="send-btn"
+                >
+                    Send
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    // WebSocket connection for chat
+    const roomId = "{{ room_id }}";
+    const userId = "{{ user.id }}";
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const chatSocket = new WebSocket(
+        protocol + '//' + window.location.host + '/ws/chat/' + roomId + '/'
+    );
+
+    // WebSocket for typing indicators
+    const typingSocket = new WebSocket(
+        protocol + '//' + window.location.host + '/ws/typing/' + roomId + '/'
+    );
+
+    let typingTimeout = null;
+    let isTyping = false;
+
+    // Chat message handling
+    chatSocket.onmessage = function(e) {
+        const data = JSON.parse(e.data);
+
+        if (data.type === 'chat_message') {
+            addMessageToDOM(data);
+            // Clear input
+            document.getElementById('message-input').value = '';
+            document.getElementById('mood-select').value = 'chill';
+        } else if (data.type === 'user_online') {
+            updateOnlineStatus(true, data.username);
+        } else if (data.type === 'user_offline') {
+            updateOnlineStatus(false, data.username);
+        }
+    };
+
+    // Typing indicator handling
+    typingSocket.onmessage = function(e) {
+        const data = JSON.parse(e.data);
+        if (data.type === 'typing_indicator') {
+            if (data.is_typing && data.username !== '{{ user.username }}') {
+                showTypingIndicator(data.username);
+            } else {
+                hideTypingIndicator();
+            }
+        }
+    };
+
+    chatSocket.onerror = function(e) {
+        console.error('WebSocket error:', e);
+    };
+
+    typingSocket.onerror = function(e) {
+        console.error('Typing WebSocket error:', e);
+    };
+
+    // Send message
+    document.getElementById('chat-form').addEventListener('submit', function(e) {
+        e.preventDefault();
+
+        const messageInput = document.getElementById('message-input');
+        const moodSelect = document.getElementById('mood-select');
+        const message = messageInput.value.trim();
+        const mood = moodSelect.value;
+
+        if (message) {
+            chatSocket.send(JSON.stringify({
+                'message': message,
+                'mood': mood,
+            }));
+
+            // Stop typing indicator
+            isTyping = false;
+            typingSocket.send(JSON.stringify({
+                'is_typing': false,
+            }));
+        }
+    });
+
+    // Typing indicator
+    document.getElementById('message-input').addEventListener('keyup', function() {
+        if (this.value.trim() && !isTyping) {
+            isTyping = true;
+            typingSocket.send(JSON.stringify({
+                'is_typing': true,
+            }));
+        }
+
+        clearTimeout(typingTimeout);
+        typingTimeout = setTimeout(function() {
+            isTyping = false;
+            typingSocket.send(JSON.stringify({
+                'is_typing': false,
+            }));
+        }, 1000);
+    });
+
+    // Add message to DOM
+    function addMessageToDOM(data) {
+        const container = document.getElementById('messages-container');
+        const isOwnMessage = data.is_own;
+
+        const messageDiv = document.createElement('div');
+        messageDiv.className = `mb-4 flex ${isOwnMessage ? 'justify-end' : 'justify-start'}`;
+
+        const messageContent = document.createElement('div');
+        messageContent.className = `max-w-xs lg:max-w-md ${isOwnMessage ? 'bg-indigo-600 text-white' : 'bg-white text-gray-900 border border-gray-200'} rounded-lg px-4 py-3 shadow-sm`;
+
+        const timestamp = new Date(data.timestamp).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+
+        messageContent.innerHTML = `
+            <div class="flex items-center gap-2 mb-1">
+                ${!isOwnMessage ? `<span class="font-semibold text-sm">${data.username}</span>` : ''}
+                <span class="text-xs ${isOwnMessage ? 'text-indigo-100' : 'text-gray-500'}">
+                    ${timestamp}
+                </span>
+            </div>
+            <p class="text-sm">${escapeHtml(data.message)}</p>
+            <div class="mt-2 flex items-center gap-2">
+                <span class="text-xs px-2 py-1 ${isOwnMessage ? 'bg-indigo-500' : 'bg-gray-100'} rounded-full">
+                    ${getMoodEmoji(data.mood)} ${capitalizeFirst(data.mood)}
+                </span>
+            </div>
+        `;
+
+        messageDiv.appendChild(messageContent);
+        container.appendChild(messageDiv);
+        container.scrollTop = container.scrollHeight;
+    }
+
+    // Update online status
+    function updateOnlineStatus(isOnline, username) {
+        const statusSpan = document.getElementById('status-text');
+        const statusDot = document.querySelector('#online-status .w-2');
+
+        if (isOnline) {
+            statusDot.classList.remove('bg-gray-400');
+            statusDot.classList.add('bg-green-500');
+            statusSpan.textContent = 'Online';
+        } else {
+            statusDot.classList.remove('bg-green-500');
+            statusDot.classList.add('bg-gray-400');
+            statusSpan.textContent = 'Offline';
+        }
+    }
+
+    // Show typing indicator
+    function showTypingIndicator(username) {
+        const indicator = document.getElementById('typing-indicator');
+        document.getElementById('typing-user').textContent = username;
+        indicator.classList.remove('hidden');
+    }
+
+    // Hide typing indicator
+    function hideTypingIndicator() {
+        document.getElementById('typing-indicator').classList.add('hidden');
+    }
+
+    // Utility functions
+    function escapeHtml(text) {
+        const map = {
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#039;'
+        };
+        return text.replace(/[&<>"']/g, m => map[m]);
+    }
+
+    function getMoodEmoji(mood) {
+        const emojis = {
+            'happy': '😊',
+            'sad': '😢',
+            'angry': '😠',
+            'chill': '😎'
+        };
+        return emojis[mood] || '😎';
+    }
+
+    function capitalizeFirst(str) {
+        return str.charAt(0).toUpperCase() + str.slice(1);
+    }
+
+    // Auto scroll to latest message on page load
+    window.addEventListener('load', function() {
+        const container = document.getElementById('messages-container');
+        container.scrollTop = container.scrollHeight;
+    });
+</script>
+
+<style>
+    #messages-container {
+        scroll-behavior: smooth;
+    }
+</style>
+{% endblock %}

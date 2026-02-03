@@ -1,0 +1,100 @@
+{% extends 'app/base.html' %}
+
+{% block title %}Profile - Mood Match{% endblock %}
+
+{% block content %}
+<div class="min-h-screen bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900">
+    <!-- Header -->
+    <header class="p-6 flex justify-between items-center">
+        <a href="{% url 'index' %}" class="flex items-center gap-2 text-white hover:text-neutral-300 transition-colors">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+            </svg>
+            Back
+        </a>
+        <a href="{% url 'logout' %}" class="px-4 py-2 text-neutral-400 hover:text-white transition-colors">Logout</a>
+    </header>
+
+    <main class="max-w-2xl mx-auto px-6 pb-12">
+        <!-- Profile Card -->
+        <div class="bg-neutral-800/50 backdrop-blur-sm rounded-2xl p-8 border border-neutral-700 mb-8">
+            <div class="flex items-center gap-6 mb-8">
+                <div class="w-20 h-20 rounded-full bg-neutral-700 flex items-center justify-center text-4xl">
+                    {{ profile.emoji }}
+                </div>
+                <div>
+                    <h1 class="text-2xl font-bold text-white">{{ user.username }}</h1>
+                    <p class="text-neutral-400">{{ profile.bio|default:"No bio yet" }}</p>
+                    {% if profile.is_premium %}
+                    <span class="inline-flex items-center gap-1 mt-2 px-3 py-1 bg-yellow-500/20 text-yellow-400 rounded-full text-sm">
+                        Premium
+                    </span>
+                    {% endif %}
+                </div>
+            </div>
+            
+            <!-- Edit Form -->
+            <form method="post" class="space-y-6">
+                {% csrf_token %}
+                <div>
+                    <label class="block text-sm font-medium text-neutral-300 mb-2">Your Emoji</label>
+                    <input 
+                        type="text" 
+                        name="emoji"
+                        value="{{ profile.emoji }}"
+                        maxlength="10"
+                        class="w-full px-4 py-3 bg-neutral-900 border border-neutral-700 rounded-xl text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-white/20 focus:border-transparent transition-shadow text-2xl"
+                    >
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-neutral-300 mb-2">Bio</label>
+                    <input 
+                        type="text" 
+                        name="bio"
+                        value="{{ profile.bio }}"
+                        maxlength="150"
+                        class="w-full px-4 py-3 bg-neutral-900 border border-neutral-700 rounded-xl text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-white/20 focus:border-transparent transition-shadow"
+                        placeholder="tell us about your vibe..."
+                    >
+                </div>
+                <button 
+                    type="submit"
+                    class="px-6 py-3 bg-white text-neutral-900 rounded-xl font-medium hover:bg-neutral-100 transition-colors"
+                >
+                    Save Changes
+                </button>
+            </form>
+        </div>
+
+        <!-- Mood Analytics -->
+        <div class="bg-neutral-800/50 backdrop-blur-sm rounded-2xl p-8 border border-neutral-700">
+            <h2 class="text-xl font-semibold text-white mb-6">Your Mood Journey</h2>
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div class="p-4 rounded-xl bg-yellow-400/10 border border-yellow-400/20 text-center">
+                    <div class="text-3xl mb-2">😄</div>
+                    <div class="text-2xl font-bold text-yellow-400">{{ mood_stats.happy }}</div>
+                    <div class="text-sm text-neutral-400">Happy chats</div>
+                </div>
+                <div class="p-4 rounded-xl bg-blue-400/10 border border-blue-400/20 text-center">
+                    <div class="text-3xl mb-2">😔</div>
+                    <div class="text-2xl font-bold text-blue-400">{{ mood_stats.sad }}</div>
+                    <div class="text-sm text-neutral-400">Sad chats</div>
+                </div>
+                <div class="p-4 rounded-xl bg-red-400/10 border border-red-400/20 text-center">
+                    <div class="text-3xl mb-2">😡</div>
+                    <div class="text-2xl font-bold text-red-400">{{ mood_stats.angry }}</div>
+                    <div class="text-sm text-neutral-400">Angry chats</div>
+                </div>
+                <div class="p-4 rounded-xl bg-emerald-400/10 border border-emerald-400/20 text-center">
+                    <div class="text-3xl mb-2">😌</div>
+                    <div class="text-2xl font-bold text-emerald-400">{{ mood_stats.chill }}</div>
+                    <div class="text-sm text-neutral-400">Chill chats</div>
+                </div>
+            </div>
+            <p class="mt-6 text-sm text-neutral-500 text-center">
+                Understanding your emotional patterns helps you grow. Keep chatting!
+            </p>
+        </div>
+    </main>
+</div>
+{% endblock %}
